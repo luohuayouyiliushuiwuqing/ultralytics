@@ -179,18 +179,26 @@ class Detect(nn.Module):
 
     def forward(
         self, x: list[torch.Tensor]
-    ) -> dict[str, torch.Tensor] | torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    ) -> list[torch.Tensor] | dict[str, torch.Tensor] | torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Run the detection head on multi-level feature maps.
 
         Args:
             x (list[torch.Tensor]): Feature maps from each detection level.
 
         Returns:
-            (dict | torch.Tensor | tuple): In training, the raw prediction dict (with "one2many" and "one2one" keys for
-                end-to-end heads). In inference, decoded predictions of shape (B, 4 + nc, num_anchors), or (B, max_det,
-                6) with [x1, y1, x2, y2, score, class_index] when end-to-end; returned alone in export mode and
-                otherwise as a (predictions, raw prediction dict) tuple.
+            (list | dict | torch.Tensor | tuple): With ``format='rknnopt'`` export, raw per-level box DFL logits,
+                sigmoid class scores and their clamped sum for host-side RKNN post-processing. In training, the raw
+                prediction dict (with "one2many" and "one2one" keys for end-to-end heads). In inference, decoded
+                predictions of shape (B, 4 + nc, num_anchors), or (B, max_det, 6) with [x1, y1, x2, y2, score,
+                class_index] when end-to-end; returned alone in export mode and otherwise as a (predictions, raw
+                prediction dict) tuple.
         """
+        if self.export and self.format == "rknnopt":
+            y = []
+            for i in range(self.nl):
+                cls = self.cv3[i](x[i]).sigmoid()
+                y.extend((self.cv2[i](x[i]), cls, cls.sum(1, keepdim=True).clamp(0, 1)))
+            return y
         preds = self.forward_head(x, **self.one2many)
         if getattr(self, "one2one_cv2", None) is not None:
             x_detach = [xi.detach() for xi in x] if self.training else x  # detach keeps one2one out of the backbone

@@ -245,6 +245,7 @@ def export_formats():
             ["batch", "name", "quantize", "opset", "simplify", "data", "fraction"],
             "isolated-rknn",
         ],
+        ["RKNN-OPT", "rknnopt", "_rknnopt.onnx", True, True, ["batch", "simplify"], "base"],
         [
             "ExecuTorch",
             "executorch",
@@ -700,6 +701,11 @@ class Exporter:
                 raise ValueError(f"{msg} Valid formats are {fmts}")
             LOGGER.warning(f"Invalid export format='{fmt}', updating to format='{matches[0]}'")
             fmt = self.args.format = matches[0]
+        if fmt == "rknnopt":
+            assert model.task == "detect", "format='rknnopt' currently supports detection models only."
+            if self.args.dynamic:
+                LOGGER.warning("format='rknnopt' requires a fixed input shape; ignoring 'dynamic=True'.")
+                self.args.dynamic = False
         is_tf_format = fmt in {"saved_model", "pb", "edgetpu"}
 
         # Device
@@ -799,8 +805,12 @@ class Exporter:
             model.end2end = self.args.nms is False or (
                 fmt == "axelera" and getattr(head, "one2one_cv2", None) is not None
             )
+        if fmt == "rknnopt":
+            assert type(head) is Detect, (
+                f"format='rknnopt' currently supports detection models only, but got head {type(head).__name__}."
+            )
         if getattr(model, "end2end", False):
-            if fmt in {"rknn", "ncnn", "executorch", "paddle", "imx", "edgetpu", "qnn", "nxp", "stedgeai"}:
+            if fmt in {"rknn", "rknnopt", "ncnn", "executorch", "paddle", "imx", "edgetpu", "qnn", "nxp", "stedgeai"}:
                 # Disable the end2end branch for formats without top-k support
                 model.end2end = False
                 LOGGER.warning("This export format does not support end2end models, disabling the end2end branch.")
@@ -1230,7 +1240,11 @@ class Exporter:
         if self.args.nms:
             assert TORCH_1_13, f"'nms=True' ONNX export requires torch>=1.13 (found torch=={TORCH_VERSION})"
 
-        f = str(self.file.with_suffix(".onnx"))
+        f = (
+            str(self.file).replace(self.file.suffix, "_rknnopt.onnx")
+            if self.args.format == "rknnopt"
+            else str(self.file.with_suffix(".onnx"))
+        )
         output_names = ["output0", "output1"] if self.model.task == "segment" else ["output0"]
         dynamic = self.args.dynamic
         if dynamic:
@@ -1317,6 +1331,16 @@ class Exporter:
                 prefix=prefix,
             )
             source.unlink(missing_ok=True)
+        return f
+
+    @try_export
+    def export_rknnopt(self, prefix=colorstr("RKNN-OPT:")):  # noqa: B008
+        """Export a raw-output ONNX for airockchip RKNN host-side post-processing."""
+        self.args.opset = 12  # airockchip rknn_model_zoo host post-processing expects opset-12 graphs
+        self.args.nms = None
+        LOGGER.info(f"\n{prefix} starting export with torch {torch.__version__}...")
+        f = self.export_onnx(prefix)
+        LOGGER.info(f"\n{prefix} exported '{f}'. Convert it with rknn-toolkit2 or airockchip/rknn_model_zoo.")
         return f
 
     @try_export
