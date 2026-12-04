@@ -1,0 +1,8 @@
+# ONNX -> RKNN 转换环境（conda: rk_yolov8，x86_64）
+# python 3.10.18，target rk3588
+rknn-toolkit2==2.3.0
+onnx==1.18.0
+onnxruntime==1.22.0
+numpy==1.26.4
+opencv-python==4.11.0.86
+# 环境内另有 torch 2.4.0，仅作为依赖存在，转换流程不使用。

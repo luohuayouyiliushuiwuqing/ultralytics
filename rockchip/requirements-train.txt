@@ -1,0 +1,20 @@
+# 训练 + ONNX 导出环境（conda: yolov8，x86_64 + NVIDIA GPU）
+# python 3.10.18
+# GPU: RTX 5080 / driver 580.76.05 / CUDA 12.8 / cuDNN 9.7.1
+# torch 使用 cu128 轮子安装：
+#   pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
+torch==2.7.1+cu128
+torchvision==0.22.1+cu128
+numpy==2.2.6
+opencv-contrib-python==4.13.0.90
+pillow==11.0.0
+onnx==1.20.1
+onnxslim==0.1.98
+onnxruntime==1.23.2
+PyYAML==6.0.2
+matplotlib==3.10.3
+pandas==2.3.0
+scipy==1.15.3
+# ultralytics 不使用 pip 安装版：用本仓库 fork（tmp/ultralytics, 8.4.216,
+# git 895a988 + 本地补丁），运行时 PYTHONPATH=tmp/ultralytics；
+# 环境里已装的 ultralytics 8.4.7 会被覆盖。
