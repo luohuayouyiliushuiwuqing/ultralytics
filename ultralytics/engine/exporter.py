@@ -245,7 +245,7 @@ def export_formats():
             ["batch", "name", "quantize", "opset", "simplify", "data", "fraction"],
             "isolated-rknn",
         ],
-        ["RKNN-OPT", "rknnopt", "_rknnopt.onnx", True, True, ["batch", "simplify"], "base"],
+        ["RKNN-OPT", "rknnopt", "_rknnopt.onnx", True, True, ["batch", "opset", "simplify"], "base"],
         [
             "ExecuTorch",
             "executorch",
@@ -1336,7 +1336,7 @@ class Exporter:
     @try_export
     def export_rknnopt(self, prefix=colorstr("RKNN-OPT:")):  # noqa: B008
         """Export a raw-output ONNX for airockchip RKNN host-side post-processing."""
-        self.args.opset = 12  # airockchip rknn_model_zoo host post-processing expects opset-12 graphs
+        self.args.opset = self.args.opset or 12  # zoo host post-processing defaults to opset-12 graphs
         self.args.nms = None
         LOGGER.info(f"\n{prefix} starting export with torch {torch.__version__}...")
         f = self.export_onnx(prefix)

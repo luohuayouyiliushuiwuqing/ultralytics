@@ -199,6 +199,11 @@ class Detect(nn.Module):
                 cls = self.cv3[i](x[i]).sigmoid()
                 y.extend((self.cv2[i](x[i]), cls, cls.sum(1, keepdim=True).clamp(0, 1)))
             return y
+        if self.export and getattr(self, "rockchip_export", False):
+            y = []
+            for i in range(self.nl):
+                y.extend((self.cv2[i](x[i]), self.cv3[i](x[i]).sigmoid()))
+            return y
         preds = self.forward_head(x, **self.one2many)
         if getattr(self, "one2one_cv2", None) is not None:
             x_detach = [xi.detach() for xi in x] if self.training else x  # detach keeps one2one out of the backbone
