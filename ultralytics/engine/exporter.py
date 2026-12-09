@@ -702,7 +702,9 @@ class Exporter:
             LOGGER.warning(f"Invalid export format='{fmt}', updating to format='{matches[0]}'")
             fmt = self.args.format = matches[0]
         if fmt == "rknnopt":
-            assert model.task == "detect", "format='rknnopt' currently supports detection models only."
+            assert model.task in {"detect", "classify"}, (
+                "format='rknnopt' currently supports detection and classification models only."
+            )
             if self.args.dynamic:
                 LOGGER.warning("format='rknnopt' requires a fixed input shape; ignoring 'dynamic=True'.")
                 self.args.dynamic = False
@@ -806,8 +808,9 @@ class Exporter:
                 fmt == "axelera" and getattr(head, "one2one_cv2", None) is not None
             )
         if fmt == "rknnopt":
-            assert type(head) is Detect, (
-                f"format='rknnopt' currently supports detection models only, but got head {type(head).__name__}."
+            assert type(head) in {Detect, Classify}, (
+                f"format='rknnopt' currently supports detection and classification models only, "
+                f"but got head {type(head).__name__}."
             )
         if getattr(model, "end2end", False):
             if fmt in {"rknn", "rknnopt", "ncnn", "executorch", "paddle", "imx", "edgetpu", "qnn", "nxp", "stedgeai"}:
@@ -1336,7 +1339,9 @@ class Exporter:
     @try_export
     def export_rknnopt(self, prefix=colorstr("RKNN-OPT:")):  # noqa: B008
         """Export a raw-output ONNX for airockchip RKNN host-side post-processing."""
-        self.args.opset = self.args.opset or 12  # zoo host post-processing defaults to opset-12 graphs
+        if self.args.opset and self.args.opset > 19:
+            LOGGER.warning(f"{prefix} rknn-toolkit2 requires opset<=19, setting opset=19.")
+        self.args.opset = min(self.args.opset or 12, 19)  # zoo host post-processing defaults to opset-12 graphs
         self.args.nms = None
         LOGGER.info(f"\n{prefix} starting export with torch {torch.__version__}...")
         f = self.export_onnx(prefix)
