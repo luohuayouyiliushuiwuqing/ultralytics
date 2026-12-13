@@ -117,19 +117,21 @@ class DetectionTrainer(BaseTrainer):
         batch["img"] = batch["img"].float() / 255
         if self.args.multi_scale > 0.0:
             imgs = batch["img"]
-            sz = (
-                random.randrange(
-                    max(self.stride, int(self.args.imgsz * (1.0 - self.args.multi_scale))),  # min imgsz
-                    int(self.args.imgsz * (1.0 + self.args.multi_scale) + self.stride),  # max imgsz
-                )
-                // self.stride
-                * self.stride
-            )  # size
-            sf = sz / max(imgs.shape[2:])  # scale factor
-            if sf != 1:
-                ns = [
-                    math.ceil(x * sf / self.stride) * self.stride for x in imgs.shape[2:]
-                ]  # new shape (stretched to gs-multiple)
+            if isinstance(self.args.imgsz, (list, tuple)):
+                scale = random.uniform(1.0 - self.args.multi_scale, 1.0 + self.args.multi_scale)
+                ns = [max(2 * self.stride, round(x * scale / self.stride) * self.stride) for x in self.args.imgsz]
+            else:
+                sz = (
+                    random.randrange(
+                        max(self.stride, int(self.args.imgsz * (1.0 - self.args.multi_scale))),  # min imgsz
+                        int(self.args.imgsz * (1.0 + self.args.multi_scale) + self.stride),  # max imgsz
+                    )
+                    // self.stride
+                    * self.stride
+                )  # size
+                sf = sz / max(imgs.shape[2:])  # scale factor
+                ns = [math.ceil(x * sf / self.stride) * self.stride for x in imgs.shape[2:]]  # new shape
+            if ns != list(imgs.shape[2:]):
                 imgs = nn.functional.interpolate(imgs, size=ns, mode="bilinear", align_corners=False)
             batch["img"] = imgs
         return batch

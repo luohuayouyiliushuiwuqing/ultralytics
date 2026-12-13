@@ -440,10 +440,10 @@ class Mosaic(BaseMixTransform):
 
     Attributes:
         dataset: The dataset on which the mosaic augmentation is applied.
-        imgsz (int): Image size (height and width) after mosaic pipeline of a single image.
+        imgsz (tuple[int, int]): Image size (height, width) after mosaic pipeline of a single image.
         p (float): Probability of applying the mosaic augmentation. Must be in the range 0-1.
         n (int): The grid size, either 4 (for 2x2) or 9 (for 3x3).
-        border (tuple[int, int]): Border size for height and width.
+        border (tuple[int, int]): Border size for width and height.
 
     Methods:
         get_indexes: Return a list of random indexes from the dataset.
@@ -461,7 +461,7 @@ class Mosaic(BaseMixTransform):
         >>> augmented_labels = mosaic_aug(original_labels)
     """
 
-    def __init__(self, dataset, imgsz: int = 640, p: float = 1.0, n: int = 4):
+    def __init__(self, dataset, imgsz: int | tuple[int, int] = 640, p: float = 1.0, n: int = 4):
         """Initialize the Mosaic augmentation object.
 
         This class performs mosaic augmentation by combining multiple (4 or 9) images into a single mosaic image. The
@@ -469,15 +469,17 @@ class Mosaic(BaseMixTransform):
 
         Args:
             dataset (Any): The dataset on which the mosaic augmentation is applied.
-            imgsz (int): Image size (height and width) after mosaic pipeline of a single image.
+            imgsz (int | tuple[int, int]): Image size (height, width) after mosaic pipeline of a single image.
             p (float): Probability of applying the mosaic augmentation. Must be in the range 0-1.
             n (int): The grid size, either 4 (for 2x2) or 9 (for 3x3).
         """
         assert 0 <= p <= 1.0, f"The probability should be in range [0, 1], but got {p}."
         assert n in {4, 9}, "grid must be equal to 4 or 9."
         super().__init__(dataset=dataset, p=p)
-        self.imgsz = imgsz
-        self.border = (-imgsz // 2, -imgsz // 2)  # width, height
+        self.h, self.w = (imgsz, imgsz) if isinstance(imgsz, int) else (int(imgsz[0]), int(imgsz[1]))
+        self.imgsz = (self.h, self.w)
+        self.border_h, self.border_w = -self.h // 2, -self.w // 2
+        self.border = (self.border_w, self.border_h)  # width, height
         self.n = n
         self.buffer_enabled = self.dataset.cache != "ram"
 
@@ -514,10 +516,10 @@ class Mosaic(BaseMixTransform):
         assert labels.get("rect_shape") is None, "rect and mosaic are mutually exclusive."
         assert len(labels.get("mix_labels", [])), "There are no other images for mosaic augment."
 
-        s = self.imgsz
         layout = []
         if self.n == 4:
-            yc, xc = (int(random.uniform(-x, 2 * s + x)) for x in self.border)
+            xc = int(random.uniform(-self.border_w, 2 * self.w + self.border_w))
+            yc = int(random.uniform(-self.border_h, 2 * self.h + self.border_h))
             for i in range(4):
                 labels_patch = labels if i == 0 else labels["mix_labels"][i - 1]
                 img = labels_patch["img"]
@@ -526,13 +528,13 @@ class Mosaic(BaseMixTransform):
                     x1a, y1a, x2a, y2a = max(xc - w, 0), max(yc - h, 0), xc, yc
                     x1b, y1b, x2b, y2b = w - (x2a - x1a), h - (y2a - y1a), w, h
                 elif i == 1:  # top right
-                    x1a, y1a, x2a, y2a = xc, max(yc - h, 0), min(xc + w, s * 2), yc
+                    x1a, y1a, x2a, y2a = xc, max(yc - h, 0), min(xc + w, 2 * self.w), yc
                     x1b, y1b, x2b, y2b = 0, h - (y2a - y1a), min(w, x2a - x1a), h
                 elif i == 2:  # bottom left
-                    x1a, y1a, x2a, y2a = max(xc - w, 0), yc, xc, min(s * 2, yc + h)
+                    x1a, y1a, x2a, y2a = max(xc - w, 0), yc, xc, min(2 * self.h, yc + h)
                     x1b, y1b, x2b, y2b = w - (x2a - x1a), 0, w, min(y2a - y1a, h)
                 elif i == 3:  # bottom right
-                    x1a, y1a, x2a, y2a = xc, yc, min(xc + w, s * 2), min(s * 2, yc + h)
+                    x1a, y1a, x2a, y2a = xc, yc, min(xc + w, 2 * self.w), min(2 * self.h, yc + h)
                     x1b, y1b, x2b, y2b = 0, 0, min(w, x2a - x1a), min(y2a - y1a, h)
                 padw = x1a - x1b
                 padh = y1a - y1b
@@ -560,24 +562,24 @@ class Mosaic(BaseMixTransform):
                 img = labels_patch["img"]
                 h, w = labels_patch.get("resized_shape", img.shape[:2])
                 if i == 0:  # center
-                    c = s, s, s + w, s + h
+                    c = self.w, self.h, 2 * self.w, 2 * self.h
                     h0, w0 = h, w
                 elif i == 1:  # top
-                    c = s, s - h, s + w, s
+                    c = self.w, self.h - h, 2 * self.w, self.h
                 elif i == 2:  # top right
-                    c = s + wp, s - h, s + wp + w, s
+                    c = self.w + wp, self.h - h, self.w + wp + w, self.h
                 elif i == 3:  # right
-                    c = s + w0, s, s + w0 + w, s + h
+                    c = self.w + w0, self.h, self.w + w0 + w, self.h + h
                 elif i == 4:  # bottom right
-                    c = s + w0, s + hp, s + w0 + w, s + hp + h
+                    c = self.w + w0, self.h + hp, self.w + w0 + w, self.h + hp + h
                 elif i == 5:  # bottom
-                    c = s + w0 - w, s + h0, s + w0, s + h0 + h
+                    c = self.w + w0 - w, self.h + h0, self.w + w0, self.h + h0 + h
                 elif i == 6:  # bottom left
-                    c = s + w0 - wp - w, s + h0, s + w0 - wp, s + h0 + h
+                    c = self.w + w0 - wp - w, self.h + h0, self.w + w0 - wp, self.h + h0 + h
                 elif i == 7:  # left
-                    c = s - w, s + h0 - h, s, s + h0
+                    c = self.w - w, self.h + h0 - h, self.w, self.h + h0
                 elif i == 8:  # top left
-                    c = s - w, s + h0 - hp - h, s, s + h0 - hp
+                    c = self.w - w, self.h + h0 - hp - h, self.w, self.h + h0 - hp
                 padw, padh = c[:2]
                 x1, y1, x2, y2 = (max(x, 0) for x in c)
                 layout.append(
@@ -608,7 +610,7 @@ class Mosaic(BaseMixTransform):
         """
         layout = params["layout"]
         if self.n == 4:
-            img4 = np.full((self.imgsz * 2, self.imgsz * 2, labels["img"].shape[2]), 114, dtype=np.uint8)
+            img4 = np.full((2 * self.h, 2 * self.w, labels["img"].shape[2]), 114, dtype=np.uint8)
             for item in layout:
                 labels_patch = item["labels_patch"]
                 img = labels_patch["img"]
@@ -617,7 +619,7 @@ class Mosaic(BaseMixTransform):
                 img4[y1a:y2a, x1a:x2a] = img[y1b:y2b, x1b:x2b]
             labels["img"] = img4
         elif self.n == 9:
-            img9 = np.full((self.imgsz * 3, self.imgsz * 3, labels["img"].shape[2]), 114, dtype=np.uint8)
+            img9 = np.full((3 * self.h, 3 * self.w, labels["img"].shape[2]), 114, dtype=np.uint8)
             for item in layout:
                 labels_patch = item["labels_patch"]
                 img = labels_patch["img"]
@@ -626,7 +628,7 @@ class Mosaic(BaseMixTransform):
                 x1b, y1b = x1 - padw, y1 - padh
                 x2b, y2b = x1b + (x2 - x1), y1b + (y2 - y1)
                 img9[y1:y2, x1:x2] = img[y1b:y2b, x1b:x2b]
-            labels["img"] = img9[-self.border[0] : self.border[0], -self.border[1] : self.border[1]]
+            labels["img"] = img9[-self.border_h : self.border_h, -self.border_w : self.border_w]
         return labels
 
     def apply_instances(self, labels: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -646,8 +648,8 @@ class Mosaic(BaseMixTransform):
                 padw = item["padw"]
                 padh = item["padh"]
             else:  # n == 9
-                padw = item["padw"] + self.border[0]
-                padh = item["padh"] + self.border[1]
+                padw = item["padw"] + self.border_w
+                padh = item["padh"] + self.border_h
             labels_patch = self._update_labels(item["labels_patch"], padw, padh, item.get("img_shape"))
             mosaic_labels.append(labels_patch)
         final_labels = self._cat_labels(mosaic_labels)
@@ -671,7 +673,7 @@ class Mosaic(BaseMixTransform):
 
         layout = params["layout"]
         if self.n == 4:
-            mask4 = np.full((self.imgsz * 2, self.imgsz * 2), 255, dtype=np.uint8)
+            mask4 = np.full((2 * self.h, 2 * self.w), 255, dtype=np.uint8)
             for item in layout:
                 labels_patch = item["labels_patch"]
                 mask = labels_patch.get("semantic_mask")
@@ -682,7 +684,7 @@ class Mosaic(BaseMixTransform):
                 mask4[y1a:y2a, x1a:x2a] = mask[y1b:y2b, x1b:x2b]
             labels["semantic_mask"] = mask4
         elif self.n == 9:
-            mask9 = np.full((self.imgsz * 3, self.imgsz * 3), 255, dtype=np.uint8)
+            mask9 = np.full((3 * self.h, 3 * self.w), 255, dtype=np.uint8)
             for item in layout:
                 labels_patch = item["labels_patch"]
                 mask = labels_patch.get("semantic_mask")
@@ -693,7 +695,7 @@ class Mosaic(BaseMixTransform):
                 x1b, y1b = x1 - padw, y1 - padh
                 x2b, y2b = x1b + (x2 - x1), y1b + (y2 - y1)
                 mask9[y1:y2, x1:x2] = mask[y1b:y2b, x1b:x2b]
-            labels["semantic_mask"] = mask9[-self.border[0] : self.border[0], -self.border[1] : self.border[1]]
+            labels["semantic_mask"] = mask9[-self.border_h : self.border_h, -self.border_w : self.border_w]
         return labels
 
     @staticmethod
@@ -737,7 +739,7 @@ class Mosaic(BaseMixTransform):
             (dict[str, Any]): A dictionary containing concatenated and processed labels for the mosaic image, including:
                 - im_file (str): File path of the first image in the mosaic.
                 - ori_shape (tuple[int, int]): Original shape of the first image.
-                - resized_shape (tuple[int, int]): Shape of the mosaic image (imgsz * 2, imgsz * 2).
+                - resized_shape (tuple[int, int]): Shape of the mosaic image (2 * height, 2 * width).
                 - cls (np.ndarray): Concatenated class labels.
                 - instances (Instances): Concatenated instance annotations.
                 - texts (list[str], optional): Text labels if present in the original labels.
@@ -761,7 +763,7 @@ class Mosaic(BaseMixTransform):
             return {}
         cls = []
         instances = []
-        imgsz = self.imgsz * 2  # mosaic imgsz
+        out_h, out_w = 2 * self.h, 2 * self.w  # mosaic imgsz
         for labels in mosaic_labels:
             cls.append(labels["cls"])
             instances.append(labels["instances"])
@@ -769,11 +771,11 @@ class Mosaic(BaseMixTransform):
         final_labels = {
             "im_file": mosaic_labels[0]["im_file"],
             "ori_shape": mosaic_labels[0]["ori_shape"],
-            "resized_shape": (imgsz, imgsz),
+            "resized_shape": (out_h, out_w),
             "cls": np.concatenate(cls, 0),
             "instances": Instances.concatenate(instances, axis=0),
         }
-        final_labels["instances"].clip(imgsz, imgsz, preserve_obb=self.preserve_obb)
+        final_labels["instances"].clip(out_w, out_h, preserve_obb=self.preserve_obb)
         good = final_labels["instances"].remove_zero_area_boxes()
         final_labels["cls"] = final_labels["cls"][good]
         if "texts" in mosaic_labels[0]:
@@ -2832,7 +2834,7 @@ class RandomLoadText(BaseTransform):
         return labels
 
 
-def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
+def v8_transforms(dataset, imgsz: int | tuple[int, int], hyp: IterableSimpleNamespace) -> Compose:
     """Apply a series of image transformations for training.
 
     This function creates a composition of image augmentation techniques to prepare images for YOLO training. It
@@ -2840,7 +2842,7 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
 
     Args:
         dataset (Dataset): The dataset object containing image data and annotations.
-        imgsz (int): The target image size for resizing.
+        imgsz (int | tuple[int, int]): The target image size for resizing as (height, width).
         hyp (IterableSimpleNamespace): A namespace of hyperparameters controlling various aspects of the
             transformations.
 
@@ -2871,6 +2873,12 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
         >>> hyp.augmentations = augmentations
         >>> transforms = v8_transforms(dataset, imgsz=640, hyp=hyp)
     """
+    rect = isinstance(imgsz, (list, tuple))
+    if rect:
+        size = (int(imgsz[1]), int(imgsz[0]))
+    else:
+        size = (imgsz, imgsz)
+
     mosaic = Mosaic(dataset, imgsz=imgsz, p=hyp.mosaic)
     affine = RandomPerspective(
         degrees=hyp.degrees,
@@ -2878,7 +2886,7 @@ def v8_transforms(dataset, imgsz: int, hyp: IterableSimpleNamespace) -> Compose:
         scale=hyp.scale,
         shear=hyp.shear,
         perspective=hyp.perspective,
-        size=(imgsz, imgsz),
+        size=size,
         preserve_obb=getattr(dataset, "use_obb", False),
     )
 

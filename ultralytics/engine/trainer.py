@@ -309,7 +309,14 @@ class BaseTrainer:
             self.data["train"], batch_size=batch_size, rank=LOCAL_RANK, mode="train"
         )
         final_batch_size = len(self.train_loader.sampler) % self.train_loader.batch_size or self.train_loader.batch_size
-        min_imgsz = max(self.stride, int(self.args.imgsz * (1 - self.args.multi_scale))) // self.stride * self.stride
+        if isinstance(self.args.imgsz, (list, tuple)):
+            min_imgsz = (
+                max(self.stride, int(min(self.args.imgsz) * (1 - self.args.multi_scale))) // self.stride * self.stride
+            )
+        else:
+            min_imgsz = (
+                max(self.stride, int(self.args.imgsz * (1 - self.args.multi_scale))) // self.stride * self.stride
+            )
         if min_imgsz < 2 * self.stride and not self.train_loader.drop_last and final_batch_size == 1:
             raise ValueError(
                 f"final batch=1 training at imgsz={min_imgsz} gives BatchNorm a single value per channel; "
@@ -362,7 +369,7 @@ class BaseTrainer:
 
         # Check imgsz
         gs = max(int(self.model.stride.max() if hasattr(self.model, "stride") else 32), 32)  # grid size (max stride)
-        self.args.imgsz = check_imgsz(self.args.imgsz, stride=gs, floor=gs, max_dim=1)
+        self.args.imgsz = check_imgsz(self.args.imgsz, stride=gs, floor=gs, max_dim=2)
         self.stride = gs  # for multiscale training
 
         # Prepare the final module structure before compile, DDP, and EMA wrap it.
@@ -732,7 +739,8 @@ class BaseTrainer:
         max_num_obj = max((len(lb["cls"]) for d in dataset for lb in getattr(d, "labels", ())), default=0) * 4  # mosaic
         del dataset  # free memory before profiling
         # Stride-aligned to match the true multi-scale max size; pyramid heads require stride-multiple inputs
-        max_imgsz = math.ceil(self.args.imgsz * (1 + self.args.multi_scale) / self.stride) * self.stride
+        base_imgsz = max(self.args.imgsz) if isinstance(self.args.imgsz, (list, tuple)) else self.args.imgsz
+        max_imgsz = math.ceil(base_imgsz * (1 + self.args.multi_scale) / self.stride) * self.stride
         return check_train_batch_size(
             model=self.model,
             imgsz=max_imgsz,
