@@ -215,6 +215,8 @@ CFG_FLOAT_KEYS = frozenset(
         "dis",
         "focal_gamma",
         "focal_alpha",
+        "saiou_r",
+        "saiou_beta",
         "degrees",
         "shear",
         "time",

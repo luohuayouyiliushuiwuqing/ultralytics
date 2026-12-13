@@ -107,6 +107,8 @@ cls: 0.5 # (float) classification loss gain
 cls_pw: 0.0 # (float) class weights power for handling class imbalance (0.0=disable, 1.0=full inverse frequency)
 dfl: 1.5 # (float) box distance loss gain (DFL when reg_max > 1, L1 on DFL-free YOLO26)
 saiou: False # (bool) use Shape-Aware IoU box loss
+saiou_r: 0.85 # (float) SAIoU concentric inner-box scale
+saiou_beta: 0.5 # (float) SAIoU aspect-ratio penalty weight
 focal_bce: False # (bool) use focal BCE classification loss (pairs with saiou)
 focal_gamma: 1.5 # (float) focal BCE focusing parameter
 focal_alpha: 0.25 # (float) focal BCE positive-class weight

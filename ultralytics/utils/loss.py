@@ -166,11 +166,13 @@ class FocalBCE(nn.Module):
 class BboxLoss(nn.Module):
     """Criterion class for computing training losses for bounding boxes."""
 
-    def __init__(self, reg_max: int = 16, iou_type: str = "ciou"):
+    def __init__(self, reg_max: int = 16, iou_type: str = "ciou", r_inner: float = 0.85, beta: float = 0.5):
         """Initialize the BboxLoss module; DFL is used when reg_max > 1, otherwise an L1 distance loss."""
         super().__init__()
         self.dfl_loss = DFLoss(reg_max) if reg_max > 1 else None
         self.iou_type = iou_type
+        self.r_inner = r_inner
+        self.beta = beta
 
     def forward(
         self,
@@ -188,7 +190,9 @@ class BboxLoss(nn.Module):
         fg_mask = fg_mask.nonzero(as_tuple=True)  # index once; long-index gathers and their backward do not sync
         weight = target_scores[fg_mask].sum(-1, keepdim=True)
         if self.iou_type == "saiou":
-            iou = shape_aware_iou(pred_bboxes[fg_mask].float(), target_bboxes[fg_mask].float()).unsqueeze(-1)
+            iou = shape_aware_iou(
+                pred_bboxes[fg_mask].float(), target_bboxes[fg_mask].float(), self.r_inner, self.beta
+            ).unsqueeze(-1)
         else:
             iou = bbox_iou(pred_bboxes[fg_mask], target_bboxes[fg_mask], xywh=False, CIoU=True)
         loss_iou = ((1.0 - iou) * weight).sum() / target_scores_sum
@@ -444,7 +448,12 @@ class v8DetectionLoss:
             stride=self.stride.tolist(),
             topk2=tal_topk2,
         )
-        self.bbox_loss = BboxLoss(m.reg_max, iou_type="saiou" if self.saiou else "ciou").to(device)
+        self.bbox_loss = BboxLoss(
+            m.reg_max,
+            iou_type="saiou" if self.saiou else "ciou",
+            r_inner=getattr(h, "saiou_r", 0.85),
+            beta=getattr(h, "saiou_beta", 0.5),
+        ).to(device)
         self.proj = torch.arange(m.reg_max, dtype=torch.float, device=device)
 
     def preprocess(self, targets: torch.Tensor, batch_size: int, scale_tensor: torch.Tensor) -> torch.Tensor:
