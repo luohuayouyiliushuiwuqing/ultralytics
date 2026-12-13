@@ -116,13 +116,61 @@ class DFLoss(nn.Module):
         ).mean(-1, keepdim=True)
 
 
+def shape_aware_iou(
+    pred: torch.Tensor, target: torch.Tensor, r_inner: float = 0.85, beta: float = 0.5
+) -> torch.Tensor:
+    """Shape-Aware IoU: concentric inner-box overlap minus center distance and aspect-ratio penalty."""
+    eps = 1e-6
+    px1, py1, px2, py2 = pred.unbind(-1)
+    gx1, gy1, gx2, gy2 = target.unbind(-1)
+
+    pw, ph = (px2 - px1).clamp(min=eps), (py2 - py1).clamp(min=eps)
+    gw, gh = (gx2 - gx1).clamp(min=eps), (gy2 - gy1).clamp(min=eps)
+    pcx, pcy = px1 + pw / 2, py1 + ph / 2
+    gcx, gcy = gx1 + gw / 2, gy1 + gh / 2
+
+    ipx1, ipy1 = pcx - pw * r_inner / 2, pcy - ph * r_inner / 2
+    ipx2, ipy2 = pcx + pw * r_inner / 2, pcy + ph * r_inner / 2
+    igx1, igy1 = gcx - gw * r_inner / 2, gcy - gh * r_inner / 2
+    igx2, igy2 = gcx + gw * r_inner / 2, gcy + gh * r_inner / 2
+    iw = (torch.min(ipx2, igx2) - torch.max(ipx1, igx1)).clamp(min=0)
+    ih = (torch.min(ipy2, igy2) - torch.max(ipy1, igy1)).clamp(min=0)
+    inter = iw * ih
+    area_p, area_g = pw * ph * r_inner * r_inner, gw * gh * r_inner * r_inner
+    union = torch.maximum(area_p + area_g - inter, torch.maximum(area_p, area_g))
+    iou_inner = (inter / union.clamp(min=eps)).clamp(0, 1)
+
+    c2 = (torch.max(px2, gx2) - torch.min(px1, gx1)) ** 2 + (torch.max(py2, gy2) - torch.min(py1, gy1)) ** 2
+    d2 = (pcx - gcx) ** 2 + (pcy - gcy) ** 2
+    ratio_pen = 1.0 - torch.exp(-(torch.log(pw / ph) - torch.log(gw / gh)).abs())
+    return iou_inner - d2 / c2.clamp(min=eps) - beta * ratio_pen
+
+
+class FocalBCE(nn.Module):
+    """Sigmoid focal BCE returning per-element losses, compatible with `BCEWithLogitsLoss(reduction='none')`."""
+
+    def __init__(self, gamma: float = 1.5, alpha: float = 0.25):
+        """Initialize focal BCE with focusing and class-balancing factors."""
+        super().__init__()
+        self.gamma, self.alpha = gamma, alpha
+
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        """Compute per-element focal BCE loss."""
+        ce = F.binary_cross_entropy_with_logits(pred.float(), target.float(), reduction="none")
+        p = torch.sigmoid(pred.float())
+        p_t = p * target.float() + (1 - p) * (1 - target.float())
+        alpha_t = self.alpha * target.float() + (1 - self.alpha) * (1 - target.float())
+        return alpha_t * (1 - p_t).clamp(min=0) ** self.gamma * ce
+
+
 class BboxLoss(nn.Module):
     """Criterion class for computing training losses for bounding boxes."""
 
-    def __init__(self, reg_max: int = 16):
+    def __init__(self, reg_max: int = 16, iou_type: str = "ciou"):
         """Initialize the BboxLoss module; DFL is used when reg_max > 1, otherwise an L1 distance loss."""
         super().__init__()
         self.dfl_loss = DFLoss(reg_max) if reg_max > 1 else None
+        self.iou_type = iou_type
 
     def forward(
         self,
@@ -139,7 +187,10 @@ class BboxLoss(nn.Module):
         """Compute CIoU and DFL (or L1 when reg_max <= 1) losses for bounding boxes."""
         fg_mask = fg_mask.nonzero(as_tuple=True)  # index once; long-index gathers and their backward do not sync
         weight = target_scores[fg_mask].sum(-1, keepdim=True)
-        iou = bbox_iou(pred_bboxes[fg_mask], target_bboxes[fg_mask], xywh=False, CIoU=True)
+        if self.iou_type == "saiou":
+            iou = shape_aware_iou(pred_bboxes[fg_mask].float(), target_bboxes[fg_mask].float()).unsqueeze(-1)
+        else:
+            iou = bbox_iou(pred_bboxes[fg_mask], target_bboxes[fg_mask], xywh=False, CIoU=True)
         loss_iou = ((1.0 - iou) * weight).sum() / target_scores_sum
 
         # DFL loss
@@ -363,7 +414,8 @@ class v8DetectionLoss:
         h = model.args  # hyperparameters
 
         m = model.model[-1]  # Detect() module
-        self.bce = nn.BCEWithLogitsLoss(reduction="none")
+        self.saiou = bool(getattr(h, "saiou", False))
+        self.bce = FocalBCE() if self.saiou else nn.BCEWithLogitsLoss(reduction="none")
         self.hyp = h
         self.stride = m.stride  # model strides
         self.nc = m.nc  # number of classes
@@ -387,7 +439,7 @@ class v8DetectionLoss:
             stride=self.stride.tolist(),
             topk2=tal_topk2,
         )
-        self.bbox_loss = BboxLoss(m.reg_max).to(device)
+        self.bbox_loss = BboxLoss(m.reg_max, iou_type="saiou" if self.saiou else "ciou").to(device)
         self.proj = torch.arange(m.reg_max, dtype=torch.float, device=device)
 
     def preprocess(self, targets: torch.Tensor, batch_size: int, scale_tensor: torch.Tensor) -> torch.Tensor:

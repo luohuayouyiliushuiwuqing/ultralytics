@@ -310,6 +310,7 @@ CFG_BOOL_KEYS = frozenset(
         "profile",
         "channels_last",
         "cls_remap",
+        "saiou",
     }
 )
 CFG_STR_KEYS = frozenset({"optimizer", "split", "copy_paste_mode", "auto_augment"})
