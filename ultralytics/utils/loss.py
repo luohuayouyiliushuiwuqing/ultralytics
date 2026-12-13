@@ -415,7 +415,12 @@ class v8DetectionLoss:
 
         m = model.model[-1]  # Detect() module
         self.saiou = bool(getattr(h, "saiou", False))
-        self.bce = FocalBCE() if self.saiou else nn.BCEWithLogitsLoss(reduction="none")
+        self.focal_bce = bool(getattr(h, "focal_bce", False))
+        self.bce = (
+            FocalBCE(getattr(h, "focal_gamma", 1.5), getattr(h, "focal_alpha", 0.25))
+            if self.focal_bce
+            else nn.BCEWithLogitsLoss(reduction="none")
+        )
         self.hyp = h
         self.stride = m.stride  # model strides
         self.nc = m.nc  # number of classes

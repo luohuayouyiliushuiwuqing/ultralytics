@@ -213,6 +213,8 @@ CFG_FLOAT_KEYS = frozenset(
         "dlog",
         "dgrad",
         "dis",
+        "focal_gamma",
+        "focal_alpha",
         "degrees",
         "shear",
         "time",
@@ -311,6 +313,7 @@ CFG_BOOL_KEYS = frozenset(
         "channels_last",
         "cls_remap",
         "saiou",
+        "focal_bce",
     }
 )
 CFG_STR_KEYS = frozenset({"optimizer", "split", "copy_paste_mode", "auto_augment"})
