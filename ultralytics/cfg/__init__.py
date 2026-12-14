@@ -217,6 +217,7 @@ CFG_FLOAT_KEYS = frozenset(
         "focal_alpha",
         "saiou_r",
         "saiou_beta",
+        "saiou_mix_area",
         "degrees",
         "shear",
         "time",
@@ -316,6 +317,7 @@ CFG_BOOL_KEYS = frozenset(
         "cls_remap",
         "saiou",
         "focal_bce",
+        "saiou_mix",
     }
 )
 CFG_STR_KEYS = frozenset({"optimizer", "split", "copy_paste_mode", "auto_augment"})

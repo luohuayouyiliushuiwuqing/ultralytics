@@ -109,6 +109,8 @@ dfl: 1.5 # (float) box distance loss gain (DFL when reg_max > 1, L1 on DFL-free 
 saiou: False # (bool) use Shape-Aware IoU box loss
 saiou_r: 0.85 # (float) SAIoU concentric inner-box scale
 saiou_beta: 0.5 # (float) SAIoU aspect-ratio penalty weight
+saiou_mix: False # (bool) use CIoU for tiny objects and SAIoU for medium/large
+saiou_mix_area: 1024.0 # (float) area threshold (px^2 @640) below which CIoU is used when saiou_mix=True
 focal_bce: False # (bool) use focal BCE classification loss (pairs with saiou)
 focal_gamma: 1.5 # (float) focal BCE focusing parameter
 focal_alpha: 0.25 # (float) focal BCE positive-class weight
